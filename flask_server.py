@@ -154,7 +154,27 @@ def join_game(game_id):
 """ GAMEPLAY ROUTES """
 
 # Request to submit a guess
-# TODO: @app.route("/games/<game_id>/guess", methods=["POST"])
+@app.route("/games/<uuid:game_id>/guess", methods=["POST"])
+@require_user()
+def submit_guess(game_id):
+    data = request.get_json(silent=True)
+
+    # Check that the JSON received is structured as expected (same pattern as config_lang)
+    if not isinstance(data, dict) or not isinstance(data.get("guess"), str) or not data["guess"].strip():
+        return jsonify({"error": "Guess is required"}), 400
+
+    try:
+        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip().lower())
+    except helpers.GameNotFound:
+        return jsonify({"error": "Game not found"}), 404
+    except helpers.GameForbidden:
+        return jsonify({"error": "You did not play in this game"}), 403
+    except helpers.GameConflict as e:
+        return jsonify({"error": str(e)}), 409
+    except helpers.InvalidGuess as e:
+        return jsonify({"error": str(e)}), 400
+
+    return jsonify(result), 201
 
 if __name__ == "__main__":
     app.run(debug=True)
