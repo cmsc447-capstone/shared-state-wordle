@@ -1,17 +1,22 @@
 # CMSC 447 - Shared-State Wordle
 import random
-from postgrest.types import CountMethod
-from postgrest.exceptions import APIError
-
-import random
 from db import admin, rows, auth_client
 from postgrest.types import CountMethod
 from postgrest.exceptions import APIError
 from uuid import UUID
+from datetime import datetime, timezone
 
 OPEN_STATUS         = ["waiting", "started"] # anything but finished
 GAME_TYPE_MATCH     = "match"
 GAME_TYPE_INVITE    = "invite"
+
+MAX_GUESSES = 6                 # total guesses in a game, players alternate
+WORD_LENGTH = 5
+WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback format for a fully correct guess
+
+RESULT_WIN = "win"
+RESULT_LOSS = "loss"
+RESULT_DRAW = "draw"
 
 """ ERRORS """
 
@@ -32,6 +37,9 @@ class NoWordsAvailable(Exception):
 
 class LanguageInvalid(Exception):
     """That language is not available"""
+
+class InvalidGuess(Exception):
+    """Guess is not an accepted word"""
 
 """ WORD HELPERS """
 
@@ -475,20 +483,6 @@ def verify_user(username: str, password: str) -> dict | None:
 
 """ GUESS HELPERS """
 
-from datetime import datetime, timezone
-
-MAX_GUESSES = 6                 # total guesses in a game, players alternate
-WORD_LENGTH = 5
-WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback format for a fully correct guess
-
-# Values written to plays.results (the schema allows 'win', 'draw', 'loss')
-RESULT_WIN = "win"
-RESULT_LOSS = "loss"
-RESULT_DRAW = "draw"
-
-class InvalidGuess(Exception):
-    """Guess is not an accepted word"""
-
 def is_well_formed_guess(guess) -> bool:
     """ True only for a string of exactly WORD_LENGTH letters. Rejects numbers,
         symbols, empty and incomplete words before the database is queried """
@@ -506,40 +500,18 @@ def is_valid_word(word: str, language: str) -> bool:
            .execute())
     return len(rows(res)) > 0
 
-def get_target_word(game_id: str) -> str | None:
-    """ Returns the answer word for a game, or None if the game has no answer """
-
-    res = admin().table("answer").select("word").eq("game_id", game_id).execute()
-    data = rows(res)
-    return data[0]["word"] if data else None
-
 def evaluate_guess(guess: str, target: str) -> dict:
     """ TODO: TEAM B - replace this stub with Team B's module. Expected return:
         {"valid": True, "feedback": "GBBBG"} or {"valid": False, "message": "..."} """
 
-    if len(guess) != 5 or not guess.isalpha():
+    if len(guess) != WORD_LENGTH or not guess.isalpha():
         return {"valid": False, "message": "Guess must be a 5-letter word"}
     feedback = "".join("G" if g == t else "B" for g, t in zip(guess, target))
     return {"valid": True, "feedback": feedback}
 
-def insert_guess(game_id: str, player_id: str, word: str, feedback: str,
-                 attempt_num: int | None = None) -> dict:
-    """ Records one guess. language is copied from the game's answer row. If
-        attempt_num is not given it is the number of guesses already made plus one """
-
-    answer = rows(admin().table("answer")
-                  .select("language")
-                  .eq("game_id", game_id)
-                  .execute())
-    if not answer:
-        raise GameNotFound(game_id)
-
-    if attempt_num is None:
-        prior = rows(admin().table("guess")
-                     .select("attempt_num")
-                     .eq("game_id", game_id)
-                     .execute())
-        attempt_num = len(prior) + 1
+def insert_guess(game_id: str, player_id: str, word: str, feedback: str, attempt_num: int, language: str) -> dict:
+    """ Records a single guess. The language of guess must match the game's
+        answer row """
 
     try:
         inserted = rows(admin().table("guess")
@@ -547,7 +519,7 @@ def insert_guess(game_id: str, player_id: str, word: str, feedback: str,
                                  "attempt_num": attempt_num,
                                  "player_id": player_id,
                                  "word": word,
-                                 "language": answer[0]["language"],
+                                 "language": language,
                                  "feedback": feedback})
                         .execute())
     except APIError as e:
@@ -604,6 +576,8 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
                    .execute())
     if player_id not in {p["player_id"] for p in players}:
         raise GameForbidden(game_id)
+    if game["status"] == "finished":
+        raise GameConflict("This game is already over")
     if game["status"] != "started":
         raise GameConflict("This game is not in progress")
 
@@ -635,7 +609,7 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
 
     # attempt_num comes from the same read as the turn check, so two simultaneous
     # requests collide on the database's unique key instead of both succeeding
-    row = insert_guess(game_id, player_id, guess, result["feedback"], len(guesses) + 1)
+    row = insert_guess(game_id, player_id, guess, result["feedback"], len(guesses) + 1, language)
 
     won = result["feedback"] == WINNING_FEEDBACK  # TODO: TEAM B - confirm the winning feedback format
     game_over = won or row["attempt_num"] >= MAX_GUESSES
