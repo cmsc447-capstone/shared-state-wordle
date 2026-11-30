@@ -472,3 +472,178 @@ def verify_user(username: str, password: str) -> dict | None:
         "refresh_token": auth_response.session.refresh_token,
         "expires_at": auth_response.session.expires_at
     }
+
+""" GUESS HELPERS """
+
+from datetime import datetime, timezone
+
+MAX_GUESSES = 6                 # total guesses in a game, players alternate
+WORD_LENGTH = 5
+WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback format for a fully correct guess
+
+# Values written to plays.results (the schema allows 'win', 'draw', 'loss')
+RESULT_WIN = "win"
+RESULT_LOSS = "loss"
+RESULT_DRAW = "draw"
+
+class InvalidGuess(Exception):
+    """Guess is not an accepted word"""
+
+def is_well_formed_guess(guess) -> bool:
+    """ True only for a string of exactly WORD_LENGTH letters. Rejects numbers,
+        symbols, empty and incomplete words before the database is queried """
+
+    return isinstance(guess, str) and len(guess) == WORD_LENGTH and guess.isalpha()
+
+def is_valid_word(word: str, language: str) -> bool:
+    """ Returns true if the word exists in the word table for that language """
+
+    res = (admin().table("word")
+           .select("word")
+           .eq("word", word)
+           .eq("language", language)
+           .limit(1)
+           .execute())
+    return len(rows(res)) > 0
+
+def get_target_word(game_id: str) -> str | None:
+    """ Returns the answer word for a game, or None if the game has no answer """
+
+    res = admin().table("answer").select("word").eq("game_id", game_id).execute()
+    data = rows(res)
+    return data[0]["word"] if data else None
+
+def evaluate_guess(guess: str, target: str) -> dict:
+    """ TODO: TEAM B - replace this stub with Team B's module. Expected return:
+        {"valid": True, "feedback": "GBBBG"} or {"valid": False, "message": "..."} """
+
+    if len(guess) != 5 or not guess.isalpha():
+        return {"valid": False, "message": "Guess must be a 5-letter word"}
+    feedback = "".join("G" if g == t else "B" for g, t in zip(guess, target))
+    return {"valid": True, "feedback": feedback}
+
+def insert_guess(game_id: str, player_id: str, word: str, feedback: str,
+                 attempt_num: int | None = None) -> dict:
+    """ Records one guess. language is copied from the game's answer row. If
+        attempt_num is not given it is the number of guesses already made plus one """
+
+    answer = rows(admin().table("answer")
+                  .select("language")
+                  .eq("game_id", game_id)
+                  .execute())
+    if not answer:
+        raise GameNotFound(game_id)
+
+    if attempt_num is None:
+        prior = rows(admin().table("guess")
+                     .select("attempt_num")
+                     .eq("game_id", game_id)
+                     .execute())
+        attempt_num = len(prior) + 1
+
+    try:
+        inserted = rows(admin().table("guess")
+                        .insert({"game_id": game_id,
+                                 "attempt_num": attempt_num,
+                                 "player_id": player_id,
+                                 "word": word,
+                                 "language": answer[0]["language"],
+                                 "feedback": feedback})
+                        .execute())
+    except APIError as e:
+        if e.code == "23505":  # unique_violation: another guess already took this attempt_num (double-click)
+            raise GameConflict("A guess was just submitted, try again")
+        raise
+
+    if not inserted:
+        raise GameConflict("Your guess could not be recorded")
+    return inserted[0]
+
+def finish_game(game_id: str, player_ids: list[str], winner_id: str | None = None) -> None:
+    """ Ends a game. Writes plays.results for every player (win for the winner,
+        loss for the other player, draw for everyone if there is no winner), then
+        marks the game finished and stamps ended_at """
+
+    db = admin()
+    for pid in player_ids:
+        if winner_id is None:
+            result = RESULT_DRAW
+        else:
+            result = RESULT_WIN if pid == winner_id else RESULT_LOSS
+        (db.table("plays")                  # UPDATE plays
+         .update({"results": result})       # SET results = result
+         .eq("game_id", game_id)            # WHERE game_id = game_id
+         .eq("player_id", pid)              #   AND player_id = pid
+         .execute())
+
+    (db.table("game")
+     .update({"status": "finished", "ended_at": datetime.now(timezone.utc).isoformat()})
+     .eq("game_id", game_id)
+     .eq("status", "started")
+     .execute())
+
+def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
+    """ Validates and records a guess. Raises InvalidGuess (malformed or not a
+        word), GameNotFound, GameForbidden (not a player) or GameConflict (game not
+        started / already over / not your turn / double-click). Ends the game on a
+        win or when the last guess is used """
+
+    if not is_well_formed_guess(guess):
+        raise InvalidGuess(f"Guess must be a {WORD_LENGTH}-letter word")
+
+    db = admin()
+
+    game = get_game_row(game_id)
+    if game is None:
+        raise GameNotFound(game_id)
+
+    players = rows(db.table("plays")
+                   .select("player_id, turn_order")
+                   .eq("game_id", game_id)
+                   .order("turn_order")
+                   .execute())
+    if player_id not in {p["player_id"] for p in players}:
+        raise GameForbidden(game_id)
+    if game["status"] != "started":
+        raise GameConflict("This game is not in progress")
+
+    guesses = rows(db.table("guess")
+                   .select("attempt_num, feedback")
+                   .eq("game_id", game_id)
+                   .execute())
+    # The guesses decide whether the game is over, not game.status. The status is
+    # only updated after the last guess is written, so it can lag behind briefly
+    if len(guesses) >= MAX_GUESSES or any(g["feedback"] == WINNING_FEEDBACK for g in guesses):
+        raise GameConflict("This game is already over")
+    if whose_turn(players, guesses) != player_id:
+        raise GameConflict("It is not your turn")
+
+    answer = rows(db.table("answer")
+                  .select("word, language")
+                  .eq("game_id", game_id)
+                  .execute())
+    if not answer:
+        raise GameNotFound(game_id)
+    target, language = answer[0]["word"], answer[0]["language"]
+
+    if not is_valid_word(guess, language):
+        raise InvalidGuess("Not a valid word")
+
+    result = evaluate_guess(guess, target)  # TODO: TEAM B - call Team B's module here
+    if not result["valid"]:
+        raise InvalidGuess(result["message"])
+
+    # attempt_num comes from the same read as the turn check, so two simultaneous
+    # requests collide on the database's unique key instead of both succeeding
+    row = insert_guess(game_id, player_id, guess, result["feedback"], len(guesses) + 1)
+
+    won = result["feedback"] == WINNING_FEEDBACK  # TODO: TEAM B - confirm the winning feedback format
+    game_over = won or row["attempt_num"] >= MAX_GUESSES
+    if game_over:
+        finish_game(game_id, [p["player_id"] for p in players], player_id if won else None)
+
+    return {"game_id": game_id,
+            "guess": row["word"],
+            "feedback": row["feedback"],
+            "attempt_num": row["attempt_num"],
+            "game_over": game_over}
