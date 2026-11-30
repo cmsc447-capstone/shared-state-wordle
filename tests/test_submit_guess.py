@@ -208,6 +208,7 @@ def test_guess_after_max_guesses_is_rejected(client, sofia, grace, db, db_rows):
     _, word = _play_to_the_limit(client, sofia, grace, db, db_rows, game_id)
     r = submit_guess(client, sofia, game_id, word)
     assert r.status_code == 409
+    assert r.get_json() == {"error": "This game is already over"}
     assert len(_get_guesses(db, db_rows, game_id)) == helpers.MAX_GUESSES
 
 def test_extra_guess_rejected_while_status_still_started(client, sofia, grace, db, db_rows):
@@ -257,7 +258,8 @@ def test_double_click_simultaneous(client, sofia, grace, db, db_rows):
 
 def test_insert_guess_rejects_duplicate_attempt_num(client, sofia, grace, db, db_rows):
     game_id = _start_invite_game(client, sofia, grace)
-    word = _other_word(db, db_rows, _answer(db, db_rows, game_id))
-    helpers.insert_guess(game_id, sofia["player_id"], word, "BBBBB", 1)
+    answer = _answer(db, db_rows, game_id)
+    word = _other_word(db, db_rows, answer)
+    helpers.insert_guess(game_id, sofia["player_id"], word, "BBBBB", 1, answer["language"])
     with pytest.raises(helpers.GameConflict):
-        helpers.insert_guess(game_id, sofia["player_id"], word, "BBBBB", 1)
+        helpers.insert_guess(game_id, sofia["player_id"], word, "BBBBB", 1, answer["language"])

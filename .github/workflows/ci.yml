@@ -2,9 +2,9 @@ name: CI tests
 
 on:
   push:
-    branches: [flask-server]
+    branches: [main]
   pull_request:
-    branches: [flask-server]
+    branches: [main]
 
 jobs:
   test:
