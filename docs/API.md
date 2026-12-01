@@ -1,10 +1,31 @@
 # Shared State-Wordle API
 
+## Authentication
+
+Every route except `POST /users/login` needs an access token in the `Authorization` header
+
+```
+Authorization: Bearer <access_token>
+```
+
+**Getting the token**: the `access_token` is returned from `POST /users/login`. This is a Supabase session token.
+
+**Sending the token**: Clients never send in `player_id` since the token's user ID is the same as the `player_id`.
+
+**Guests**: Not implemented.
+
+**Expiry**: Tokens include an `expires_at`. After the indicated date requests will return 401 and a new token is required.
+
+#### **Errors**
+| CODE | JSON          | MEANING |
+| ---- | ------------- | ---- |
+| 401  | `{"error": "Unauthorized"}` | Headers are missing, or the token is invalid/expired |
+| 403  | `{"error": "Forbidden"}` | A token was used somewhere where it is not authorized
+
+
 ## Game State
 
 ### GET /games/\<game_id\>
-
-By: Miguel
 
 **Retrieve game state**. The game state can be retrieved at any point only by the games participants. The answer is only returned when the game is finished. `ended_at`, `players`, `guesses`, and `current_turn` changes through game progression. 
 
@@ -55,8 +76,6 @@ By: Miguel
 
 ### POST /games/match
 
-By: Miguel
-
 **Join matchmaking.** A player is only allowed to join matchmaking if they are not already in an active game. If the route is called twice, a 202 is returned and the player *will* keep their place in line. 
 
 
@@ -100,8 +119,6 @@ Status code is *always* 204. This makes it safe to call when when not in matchma
 
 ### POST /games
 
-By: Miguel
-
 **Create invite**. A player is allowed to create a game invite only if they are not already in an active game. 
 
 Status code 201. Game was created.
@@ -139,8 +156,6 @@ By: Miguel
 
 ### DELETE /games/\<uuid:game_id\>
 
-By: Miguel
-
 **Cancel invite**. Only the host is allowed to cancel an invite. An invite can only be cancelled if the game is not active. Outgoing invites are automatically cancelled when a player joins matchmaking or attempts to accept a _**different**_ invite.
 
 Successful status code is 204.
@@ -156,8 +171,6 @@ Successful status code is 204.
 ---
 
 ### POST /games/\<uuid:game_id\>/join
-
-By: Miguel
 
 An invite can only be accepted if the recipient is not currently in an active game. A player is only allowed to accept an invite that they did not create.  
 
@@ -186,8 +199,6 @@ Status code 201. Game was created.
 ## User login
 
 ### POST /users/login
-
-By: Kamalakar
 
 **Logs in an *existing* user**. If the credentials are valid, the server returns the user's information and Supabase authentication tokens.
 
