@@ -4,8 +4,6 @@
 import pytest
 from conftest import PASSWORD # Dummy password password123
 
-
-
 # Returns the session tokens of a new player
 @pytest.fixture
 def session(client, sofia):
