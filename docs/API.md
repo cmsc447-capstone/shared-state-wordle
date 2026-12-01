@@ -304,6 +304,27 @@ Status code 200. Successful login.
 | 415  | `{"error": "Unsupported Media Type"}` | The request was not sent with `Content-Type: application/json`. |
 
 ---
+
+### POST /users/refresh
+
+**Refreshes** a users `access_token`, `refresh_token`, and `expires_at` attributes. 
+
+Status code 200. The refresh token was accepted and new tokens were issued.
+
+```json
+{
+    "access_token": <access_token>,
+    "refresh_token": <refresh_token>,
+    "expires_at": 1796083200
+}
+```
+
+#### **Errors**
+| CODE | JSON  | MEANING |
+| ---- | ----- | ------- |
+| 400  | `{"error", "Missing refresh token"}` | JSON could not be understood or no refresh token was attached.
+| 401  | `{"error", "Invalid refresh token"}` | The refresh token submitted was invalid.
+---
 ---
 
 ## User settings
