@@ -439,15 +439,17 @@ def refresh_user_session(refresh_token: str) -> dict | None:
     """ Uses a user refresh token to refresh their token. """
 
     try:
-        res = auth_client().auth.refresh_session(refresh_token)
+        auth_response = auth_client().auth.refresh_session(refresh_token)
     except Exception:
         return None
 
-    if res.session is None:
+    if auth_response.session is None:
         return None
 
     return {
-        
+        "access_token": auth_response.session.access_token,
+        "refresh_token": auth_response.session.refresh_token,
+        "expires_at": auth_response.session.expires_at  
     }
 
 def verify_user(username: str, password: str) -> dict | None:
