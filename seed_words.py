@@ -32,7 +32,7 @@ BLOCKLISTS = {"eng": BLOCKLIST_ENG, "esp": BLOCKLIST_ESP}
 
 
 # Team convention: accented Spanish letters are stored as CAPITAL letters.
-# Example: "acuNe" represents "acuñe".
+# Example: "acuNe" represents "acu\u00f1e".
 # Capitals are used only to mark accents.
 
 ACCENTED = {
@@ -150,48 +150,37 @@ def fetch_existing(db, language: str) -> set[str]:
 
 def delete_words(db, language: str, words: set[str]) -> set[str]:
     """
-    Delete stale words in batches, falling back to individual deletes.
-    Returns the words confirmed deleted by the database.
+    Delete stale words in batches, then re-read the table to see which ones
+    are really gone. Words still referenced by a guess or answer stay.
     """
-    deleted = set()
     todo = sorted(words)
 
     for i in range(0, len(todo), 100):
         batch = todo[i:i + 100]
 
         try:
-            response = (
+            (
                 db.table("word")
                 .delete()
                 .eq("language", language)
                 .in_("word", batch)
-                .select("word")
                 .execute()
             )
-
-            deleted.update(
-                row["word"] for row in (response.data or [])
-            )
-
         except Exception:
             for word in batch:
                 try:
-                    response = (
+                    (
                         db.table("word")
                         .delete()
                         .eq("language", language)
                         .eq("word", word)
-                        .select("word")
                         .execute()
                     )
-
-                    if response.data:
-                        deleted.add(word)
-
                 except Exception:
                     pass
 
-    return deleted
+    remaining = fetch_existing(db, language)
+    return {word for word in words if word not in remaining}
 
 
 def insert_words(db, rows: list[dict]) -> list[dict]:
