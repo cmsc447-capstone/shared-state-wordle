@@ -67,7 +67,7 @@ class Evaluation:
             try:
                 obj = dict(json.loads(raw))
             except TypeError:
-                raise json.JSONDecodeError
+                raise json.JSONDecodeError("Invalid", "request", 0)
 
             if not obj.get(cls.GUESS_FIELD) or not obj.get(cls.ANSWER_FIELD):
                 cls._logger.error("Missing 'request' field")
