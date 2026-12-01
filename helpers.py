@@ -433,6 +433,23 @@ def get_game_state(game_id: str, player_id: str) -> dict:
         state["answer"] = answer[0]["word"]
     return state
 
+""" USER AND TOKEN ROUTES """
+
+def refresh_user_session(refresh_token: str) -> dict | None:
+    """ Uses a user refresh token to refresh their token. """
+
+    try:
+        res = auth_client().auth.refresh_session(refresh_token)
+    except Exception:
+        return None
+
+    if res.session is None:
+        return None
+
+    return {
+        
+    }
+
 def verify_user(username: str, password: str) -> dict | None:
     """ Verifies a user's username and password using Supabase Auth.
         Returns user information and session tokens if authentication succeeds.
