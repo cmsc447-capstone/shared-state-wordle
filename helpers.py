@@ -437,7 +437,7 @@ def get_game_state(game_id: str, player_id: str) -> dict:
 
 def refresh_user_session(refresh_token: str) -> dict | None:
     """ Uses a user refresh token to refresh their token. If the
-        refresh_token in invalid None is returned."""
+        refresh_token is invalid None is returned."""
 
     try:
         auth_response = auth_client().auth.refresh_session(refresh_token)

@@ -21,6 +21,7 @@ def handle_http_error(e):
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 """ USER ACCOUNT MANAGEMENT ROUTES """
+
 @app.route("/users/refresh", methods=["POST"])
 def refresh():
     data = request.get_json(silent=True)
