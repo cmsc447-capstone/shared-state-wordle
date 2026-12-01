@@ -41,6 +41,24 @@ def login():
 # Request to get user's history
 # TODO: @app.route("/users/<username>/history", methods=["POST"])
 
+# Request to change user language preference
+@app.route("/users/edit/language", methods=["POST"])
+@require_user()
+def config_lang():
+    data = request.get_json()
+
+    # Check that the JSON recieved is structured as expected
+    if not isinstance(data, dict) or not isinstance(data.get("lang_code"), str): 
+        return jsonify({"error": "Missing language code"}), 400
+    
+    try:
+        helpers.update_player_language(g.user.id, data["lang_code"])
+    except helpers.LanguageInvalid:
+        return jsonify({"error": "Invalid language code"}), 400
+    except helpers.PlayerNotFound:
+        return jsonify({"error": "No player found for this account"}), 404
+    return jsonify({"lang_code": data["lang_code"]}), 200
+
 """ GAME MANAGEMENT ROUTES """
 
 # Request to get a game's state
