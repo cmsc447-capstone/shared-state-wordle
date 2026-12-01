@@ -2,7 +2,7 @@
 
 ## Authentication
 
-Every route except `POST /users/login` needs an access token in the `Authorization` header
+Every route except `POST /users/login` needs an access token in the `Authorization` header.
 
 ```
 Authorization: Bearer <access_token>
@@ -14,33 +14,39 @@ Authorization: Bearer <access_token>
 
 **Guests**: Not implemented.
 
-**Expiry**: Login response includes `expires_at` as UNIX seconds. After the indicated date requests will return 401 and a new token is required.
+**Expiry**: The login response includes `expires_at` as UNIX seconds. After the indicated date, requests will return 401 and a new token is required.
 
 #### **Errors**
 | CODE | JSON          | MEANING |
 | ---- | ------------- | ---- |
 | 401  | `{"error": "Unauthorized"}` | Headers are missing, or the token is invalid/expired |
-| 403  | `{"error": "Forbidden"}` | A token was used somewhere where it is not authorized (No implemented anywhere, yet) |
+| 403  | `{"error": "Forbidden"}` | A token was used somewhere where it is not authorized (not implemented anywhere yet) |
 
 
 ## Game State
 
 ### GET /games/\<uuid:game_id\>
 
-**Retrieve game state**. The game state can be retrieved at any point only by the games participants. The answer is only returned when the game is finished. `ended_at`, `players`, `guesses`, and `current_turn` changes through game progression. The following example is for a completed matchmaking game.
+**Retrieve game state**. The game state can be retrieved at any point only by the game's participants. The answer is only returned when the game is finished. `status`, `ended_at`, `players`, `guesses`, `current_turn`, and each player's `result` change through game progression. The following example is for a completed matchmaking game.
 
 **Note**
 - `status` can be:
     - `waiting` to indicate that an invite game is waiting for the second player to join
     - `started` to indicate that a game (invite|match) is in progress
     - `finished` to indicate that a game (invite|match) is completed
-- `ended_at` is null untill the game is finished
-- `language` can be `eng`(English) or `esp`(Spanish)
+- `ended_at` is null until the game is finished
+- `language` can be `eng` (English) or `esp` (Spanish)
 - `game_type` can be:
     - `match` a matchmaking game
     - `invite` an invite game
-- `players` will include a single player if the second player hasn't joined yet or, can include two players once both players are seated
-- `answer` only appears once a game is complete regardless of how it was complete.
+- `players` will include a single player if the second player hasn't joined yet, or can include two players once both players are seated
+- `result` is null until the game is finished, then it can be:
+    - `win` the player made the correct guess
+    - `loss` the other player made the correct guess
+    - `draw` all 6 guesses were used without a correct guess
+- `current_turn` is the `player_id` of the player who guesses next. It is null unless `status` is `started`
+- `feedback` has one character per letter of the guess. `GGGGG` means the guess was correct. Currently only `G` (right letter, right spot) and `B` (anything else) are used; the final format will come from Team B's module
+- `answer` only appears once a game is complete, regardless of how it was completed.
 
 Status code 200.
 
@@ -82,7 +88,7 @@ Status code 200.
 | ---- | ------------- | ---- |
 | 403  | `{"error": "You did not play in this game"}` | If an unauthorized user is attempting to get the game state. |
 | 404  | `{"error": "Game not found"}` | Game was not found. |
-| 404  | `{"error": "Not Found"}` | game_id is invalid UUID |
+| 404  | `{"error": "Not Found"}` | game_id is an invalid UUID. |
 
 ---
 ---
@@ -91,10 +97,10 @@ Status code 200.
 
 ### POST /games/match
 
-**Join matchmaking.** A player is only allowed to join matchmaking if they are not already in an active game. If the route is called twice, a 202 is returned and the player *will* keep their place in line. 
+**Join matchmaking**. A player is only allowed to join matchmaking if they are not already in an active game. If the route is called twice, a 202 is returned and the player *will* keep their place in line. 
 
 
-Status code 201. Player was match immediately.
+Status code 201. Player was matched immediately.
 ```json
 {
     "queued": false,
@@ -116,14 +122,13 @@ Status code 202. Enqueued, no match was available.
 | ---- | ----- | ------- |
 | 404  | `{"error": "No player found for this account"}` | Player account not found. |
 | 409  | `{"error": "You are already in a game"}` | Player tried to queue while in an active game. |
+| 409  | `{"error": "Unable to cancel an active game"}` | Player's pending invite was being cancelled automatically, but a guest joined it during the transaction. |
 
 ---
 
 ### GET /games/match
 
-By: Miguel
-
-**Check status of matchmaking**. When players aren't instantly matched they should continuously poll this route. Which will response with either of the following. 
+**Check status of matchmaking**. When players aren't instantly matched, they should continuously poll this route, which will respond with any of the following. 
 
 #### **Responses**
 | CODE | JSON  | MEANING |
@@ -136,11 +141,9 @@ By: Miguel
 
 ### DELETE /games/match
 
-By: Miguel
+**Exit matchmaking**. A player leaves matchmaking and is dequeued. A player is automatically removed from matchmaking if they are matched with another player in the matchmaking pool, or create or accept a game invite.
 
-**Exit matchmaking**. A player leaves matchmaking and is dequeued. A player is automatically removed from matchmaking if, they are matched with another player in the matchmaking pool, or create, or accept a game invite.
-
-Status code is *always* 204. This makes it safe to call when when not in matchmaking.
+Status code is *always* 204. This makes it safe to call when not in matchmaking.
 
 ---
 ---
@@ -165,7 +168,7 @@ Status code 201. Game was created.
 | CODE | JSON  | MEANING |
 | ---- | ----- | ------- |
 | 404  | `{"error": "No player found for this account"}` | Player account not found. |
-| 409  | `{"error": "You are already in a game"}` | Player tried to create invite while in an active game. |
+| 409  | `{"error": "You are already in a game"}` | Player tried to create an invite while in an active game, or while they already have a pending invite. |
 
 ---
 
@@ -178,11 +181,11 @@ Successful status code is 204.
 #### **Errors**
 | CODE | JSON  | MEANING |
 | ---- | ----- | ------- |
-| 403  | `{"error": "Only the host can canel this game"}` | Player attempted to cancel a game they were not the host for. |
-| 404  | `{"error": "Game not fonud"}` | Player attempted to cancel a game that did not exist. |
-| 404  | `{"error": "Not Found"}` | game_id is invalid UUID |
-| 409  | `{"error": "Unable to cancel an active game"}` | Player attempted to cancel a game that was in progress. |
-| 409  | `{"error": "Unable to cancel an active game"}` | Player attempted to cancel a game but the guest joined during the transaction. |
+| 403  | `{"error": "Only the host can cancel this game"}` | Player attempted to cancel a game they were not the host for. |
+| 404  | `{"error": "Game not found"}` | Player attempted to cancel a game that did not exist. |
+| 404  | `{"error": "Not Found"}` | game_id is an invalid UUID. |
+| 409  | `{"error": "Unable to cancel an active game"}` | Player attempted to cancel a game that was in progress or already finished. |
+| 409  | `{"error": "Unable to cancel an active game"}` | Player attempted to cancel a game, but the guest joined during the transaction. |
 
 ---
 
@@ -190,7 +193,7 @@ Successful status code is 204.
 
 An invite can only be accepted if the recipient is not currently in an active game. A player is only allowed to accept an invite that they did not create.  
 
-**Status Code: 200**. The second player succesfully joined the as player two in the invite game.
+Status code 200. The second player successfully joined as player two in the invite game.
 
 ```json
 {
@@ -204,11 +207,61 @@ An invite can only be accepted if the recipient is not currently in an active ga
 | CODE | JSON  | MEANING |
 | ---- | ----- | ------- |
 | 404  | `{"error": "Game not found"}` | Player attempted to join a game that does not exist. |
-| 404  | `{"error": "Not Found"}` | game_id is invalid UUID |
-| 409  | `{"error": "This game is already in progress"}` | Player attempted to join an active game. |
+| 404  | `{"error": "Not Found"}` | game_id is an invalid UUID. |
+| 409  | `{"error": "This game is already in progress"}` | Player attempted to join an active or finished game. |
 | 409  | `{"error": "You are already in this game"}` | Player attempted to join their own game. |
-| 409  | `{"error": "This game is full"}` | Player attempted to join accept the invite but another player joined before their transaction was complete. |
+| 409  | `{"error": "This game is full"}` | Player attempted to accept the invite, but another player joined before their transaction was complete. |
 | 409  | `{"error": "You are already in a game"}` | Player attempted to join while in an active game. |
+| 409  | `{"error": "Unable to cancel an active game"}` | Player's own pending invite was being cancelled automatically, but a guest joined it during the transaction. |
+
+---
+---
+
+## Gameplay
+
+### POST /games/\<uuid:game_id\>/guess
+
+**Submit a guess**. Only the player whose turn it is can guess, and only while the game's `status` is `started`. Players take turns, starting with the player whose `turn_order` is 1. A game allows 6 guesses in total, shared between both players. The game ends when a guess is correct, or as a draw after the 6th guess. The guess is trimmed and lowercased before it is checked.
+
+**Request body example**.
+
+```json
+{
+    "guess": "<word>"
+}
+```
+
+Status code 201. The guess was recorded.
+
+```json
+{
+    "game_id": "<game_id>",
+    "guess": "<word>",
+    "feedback": "GBBBG",
+    "attempt_num": 1,
+    "game_over": false
+}
+```
+
+**Note**
+- `attempt_num` counts guesses from both players, from 1 to 6
+- `feedback` uses the same format as in `GET /games/<game_id>`
+- `game_over` is `true` when this guess ended the game. Call `GET /games/<game_id>` to see each player's `result` and the `answer`
+
+#### **Errors**
+| CODE | JSON  | MEANING |
+| ---- | ----- | ------- |
+| 400  | `{"error": "Guess is required"}` | The body is missing or not JSON, or `guess` is missing, not a string, or blank. |
+| 400  | `{"error": "Guess must be a 5-letter word"}` | `guess` is not exactly 5 letters. |
+| 400  | `{"error": "Not a valid word"}` | `guess` is not in the word list for the game's language. |
+| 403  | `{"error": "You did not play in this game"}` | Player is not in this game. |
+| 404  | `{"error": "Game not found"}` | Game was not found. |
+| 404  | `{"error": "Not Found"}` | game_id is an invalid UUID. |
+| 409  | `{"error": "This game is not in progress"}` | The game is still waiting for a second player. |
+| 409  | `{"error": "This game is already over"}` | The game has finished. |
+| 409  | `{"error": "It is not your turn"}` | It is the other player's turn. |
+| 409  | `{"error": "A guess was just submitted, try again"}` | Another guess for this game was recorded at the same moment (a double-click). |
+| 409  | `{"error": "Your guess could not be recorded"}` | The guess could not be saved. |
 
 ---
 ---
@@ -230,7 +283,7 @@ The `access_token` is used to authenticate subsequent API requests through the `
 }
 ```
 
-Status code 200. Successful login
+Status code 200. Successful login.
 
 
 ```json
@@ -246,7 +299,43 @@ Status code 200. Successful login
 #### **Errors**
 | CODE | JSON  | MEANING |
 | ---- | ----- | ------- |
+| 400  | `{"error": "Bad Request"}` | The body is not valid JSON. |
 | 401  | `{"error": "Invalid username or password"}` | If the username or password is incorrect. |
+| 415  | `{"error": "Unsupported Media Type"}` | The request was not sent with `Content-Type: application/json`. |
+
+---
+---
+
+## User settings
+
+### POST /users/edit/language
+
+**Change language preference**. Sets the player's preferred language. Matchmaking only pairs players who have the same language, and invite games use the host's language.
+
+**Request body example**.
+
+```json
+{
+    "lang_code": "esp"
+}
+```
+
+Status code 200. Language was updated.
+
+```json
+{
+    "lang_code": "esp"
+}
+```
+
+#### **Errors**
+| CODE | JSON  | MEANING |
+| ---- | ----- | ------- |
+| 400  | `{"error": "Missing language code"}` | The body is not a JSON object, or `lang_code` is missing or not a string. |
+| 400  | `{"error": "Invalid language code"}` | `lang_code` is not a supported language (`eng` or `esp`). |
+| 400  | `{"error": "Bad Request"}` | The body is not valid JSON. |
+| 404  | `{"error": "No player found for this account"}` | Player account not found. |
+| 415  | `{"error": "Unsupported Media Type"}` | The request was not sent with `Content-Type: application/json`. |
 
 ---
 ---
