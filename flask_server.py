@@ -20,6 +20,19 @@ def handle_http_error(e):
     return jsonify({"error": e.name}), e.code
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
+""" USER ACCOUNT MANAGEMENT ROUTES """
+
+@app.route("/users/refresh", methods=["POST"])
+def refresh():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("refresh_token"), str):
+        return jsonify({"error": "Missing refresh token"}), 400
+
+    session = helpers.refresh_user_session(data["refresh_token"])
+    if session is None:
+        return jsonify({"error": "Invalid refresh token"}), 401
+    return jsonify(session), 200
+
 # Request to create account
 @app.route("/users", methods=["POST"])
 def create_account():
@@ -192,7 +205,7 @@ def submit_guess(game_id):
         return jsonify({"error": "Guess is required"}), 400
 
     try:
-        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip().lower())
+        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip())
     except helpers.GameNotFound:
         return jsonify({"error": "Game not found"}), 404
     except helpers.GameForbidden:

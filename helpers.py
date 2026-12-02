@@ -521,6 +521,25 @@ def user_account_creation(username: str, email: str, password: str, lang_code: s
             raise
 
     return {"player_id": player_id, "username": username}
+""" USER AND TOKEN ROUTES """
+
+def refresh_user_session(refresh_token: str) -> dict | None:
+    """ Uses a user refresh token to refresh their token. If the
+        refresh_token is invalid None is returned."""
+
+    try:
+        auth_response = auth_client().auth.refresh_session(refresh_token)
+    except Exception:
+        return None
+
+    if auth_response.session is None:
+        return None
+
+    return {
+        "access_token": auth_response.session.access_token,
+        "refresh_token": auth_response.session.refresh_token,
+        "expires_at": auth_response.session.expires_at  
+    }
 
 def verify_user(username: str, password: str) -> dict | None:
     """ Verifies a user's username and password using Supabase Auth.
@@ -689,6 +708,11 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
     if not answer:
         raise GameNotFound(game_id)
     target, language = answer[0]["word"], answer[0]["language"]
+
+    # English words are stored in lowercase, so accept any capitalisation there.
+    # Spanish guesses are left exactly as typed: a capital A/E/I/O/U/N marks an accent.
+    if language == "eng":
+        guess = guess.lower()
 
     if not is_valid_word(guess, language):
         raise InvalidGuess("Not a valid word")
