@@ -1,6 +1,6 @@
 import os                       # Allows reading of environment variables
 from dotenv import load_dotenv
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 
 load_dotenv()   # Ensure you have correct values in .env file
 
@@ -25,5 +25,6 @@ def admin() -> Client:
 def auth_client() -> Client:
     return create_client(
         os.environ["SUPABASE_URL"],
-        os.environ["SUPABASE_PUBLISHABLE_KEY"]
+        os.environ["SUPABASE_PUBLISHABLE_KEY"],
+        options=ClientOptions(auto_refresh_token=False, persist_session=False)
     )
