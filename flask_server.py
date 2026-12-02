@@ -6,10 +6,6 @@ from flask import Flask, jsonify, request, g
 from werkzeug.exceptions import HTTPException
 from auth import require_user
 import helpers
-import supabase
-from postgrest.types import CountMethod
-from postgrest.exceptions import APIError
-from helpers import user_account_creation
 
 # IMPORT GAME CLASS
 # IMPORT PLAYER/USER CLASS
@@ -25,7 +21,35 @@ def handle_http_error(e):
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 # Request to create account
-# TODO: @app.route("/users", methods=["POST"])
+@app.route("/users", methods=["POST"])
+def create_account():
+    data = request.get_json(silent=True)
+
+    # Check that the JSON received is structured as expected
+    if not isinstance(data, dict):
+        return jsonify({"error": "Missing account details"}), 400
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+    lang_code = data.get("lang_code", helpers.DEFAULT_LANGUAGE)
+    if not (isinstance(username, str) and isinstance(email, str) and isinstance(password, str)):
+        return jsonify({"error": "Username, email and password are required"}), 400
+    if not isinstance(lang_code, str):
+        return jsonify({"error": "Unknown language code"}), 400
+
+    try:
+        result = helpers.user_account_creation(username.strip(), email.strip().lower(),
+                                               password, lang_code)
+    except helpers.InvalidAccountCreationInput as e:
+        return jsonify({"error": str(e)}), 400
+    except helpers.LanguageInvalid:
+        return jsonify({"error": "Unknown language code"}), 400
+    except helpers.DuplicateUsername:
+        return jsonify({"error": "Username already taken"}), 409
+    except helpers.DuplicateEmail:
+        return jsonify({"error": "Email already registered"}), 409
+
+    return jsonify(result), 201
 
 # Request to login
 @app.route("/users/login", methods=["POST"])
@@ -176,26 +200,6 @@ def submit_guess(game_id):
     except helpers.GameConflict as e:
         return jsonify({"error": str(e)}), 409
     except helpers.InvalidGuess as e:
-        return jsonify({"error": str(e)}), 400
-
-    return jsonify(result), 201
-
-@app.route("/users", methods=["POST"])
-def create_account():
-    data = request.get_json(silent=True) or {}
-
-    username = (data.get("username") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
-    language = data.get("preferred_language_code", "en")
-
-    try:
-       result = helpers.user_account_creation(username, email, password, language)
-    except helpers.InvalidAccountCreationInput as e:
-       return jsonify({"error": str(e)}), 400
-    except helpers.DuplicateUsername:
-        return jsonify({"error", "Username already taken"}), 409
-    except helpers.AccountCreationFailure as e:
         return jsonify({"error": str(e)}), 400
 
     return jsonify(result), 201
