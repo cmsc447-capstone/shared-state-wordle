@@ -221,9 +221,11 @@ Status code 200. The second player successfully joined as player two in the invi
 
 ### POST /games/\<uuid:game_id\>/guess
 
-**Submit a guess**. Only the player whose turn it is can guess, and only while the game's `status` is `started`. Players take turns, starting with the player whose `turn_order` is 1. A game allows 6 guesses in total, shared between both players. The game ends when a guess is correct, or as a draw after the 6th guess. The guess is trimmed and lowercased before it is checked.
+**Submit a guess.** Only a player in the game can submit a guess, and only on their turn while the game is in progress. The guess must be exactly 5 letters and must exist in the word list for the game's language. The game ends when a guess is correct or the last guess is used.
 
-**Request body example**.
+**Capitalization:** English guesses are not case sensitive (`apple`, `APPLE`, and `Apple` are the same guess). Spanish guesses are case sensitive, because accented letters are written as capitals: `á é í ó ú ü ñ` are written `A E I O U N`. For example, `acuNe` is a valid guess and `acune` is not. Do not lowercase Spanish guesses before sending them.
+
+**Request body example:**
 
 ```json
 {
@@ -236,34 +238,28 @@ Status code 201. The guess was recorded.
 ```json
 {
     "game_id": "<game_id>",
-    "guess": "<word>",
+    "guess": "<guess>",
     "feedback": "GBBBG",
     "attempt_num": 1,
     "game_over": false
 }
 ```
 
-**Note**
-- `attempt_num` counts guesses from both players, from 1 to 6
-- `feedback` uses the same format as in `GET /games/<game_id>`
-- `game_over` is `true` when this guess ended the game. Call `GET /games/<game_id>` to see each player's `result` and the `answer`
-
 #### **Errors**
-| CODE | JSON  | MEANING |
-| ---- | ----- | ------- |
-| 400  | `{"error": "Guess is required"}` | The body is missing or not JSON, or `guess` is missing, not a string, or blank. |
-| 400  | `{"error": "Guess must be a 5-letter word"}` | `guess` is not exactly 5 letters. |
-| 400  | `{"error": "Not a valid word"}` | `guess` is not in the word list for the game's language. |
-| 403  | `{"error": "You did not play in this game"}` | Player is not in this game. |
-| 404  | `{"error": "Game not found"}` | Game was not found. |
-| 404  | `{"error": "Not Found"}` | game_id is an invalid UUID. |
-| 409  | `{"error": "This game is not in progress"}` | The game is still waiting for a second player. |
-| 409  | `{"error": "This game is already over"}` | The game has finished. |
-| 409  | `{"error": "It is not your turn"}` | It is the other player's turn. |
-| 409  | `{"error": "A guess was just submitted, try again"}` | Another guess for this game was recorded at the same moment (a double-click). |
-| 409  | `{"error": "Your guess could not be recorded"}` | The guess could not be saved. |
 
----
+| CODE | JSON | MEANING |
+| ---- | ---- | ------- |
+| 400 | `{"error": "Guess is required"}` | The body is missing, is not a JSON object, or `guess` is missing, blank, or not a string. |
+| 400 | `{"error": "Guess must be a 5-letter word"}` | The guess is not exactly 5 letters (numbers, symbols, and spaces are rejected). |
+| 400 | `{"error": "Not a valid word"}` | The word is not in the word list for the game's language. |
+| 403 | `{"error": "You did not play in this game"}` | The user is not a player in the game. |
+| 404 | `{"error": "Game not found"}` | The game was not found. |
+| 409 | `{"error": "This game is not in progress"}` | The game has not started or has already finished. |
+| 409 | `{"error": "This game is already over"}` | The game was already won or all guesses were used. |
+| 409 | `{"error": "It is not your turn"}` | The other player is next to guess. |
+| 409 | `{"error": "A guess was just submitted, try again"}` | Another guess took this turn first (for example, a double-click). |
+| 409 | `{"error": "Your guess could not be recorded"}` | The guess was valid but could not be saved. |
+
 ---
 
 ## User login
