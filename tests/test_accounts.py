@@ -3,7 +3,8 @@ from unittest.mock import MagicMock
 import pytest
 from supabase import AuthApiError
 from postgrest.exceptions import APIError
-import app as app_module
+import flask_server as app_module
+import helpers
 
 URL = "/users"   # match your decorator
 FAKE_ID = "11111111-2222-3333-4444-555555555555"
@@ -13,17 +14,19 @@ GOOD = {"username": "alice", "email": "alice@example.com", "password": "hunter2h
 @pytest.fixture
 def client():
     app_module.app.config["TESTING"] = True
+    # TESTING re-raises unhandled errors into the test; turn that off to get the real 500
+    app_module.app.config["PROPAGATE_EXCEPTIONS"] = False
     return app_module.app.test_client()
 
 
-def fake_supabase(existing=None, create_error=None, insert_error=None):
+def fake_supabase(existing=None, create_error=None, update_error=None):
     sb = MagicMock()
 
     # username check: table().select().ilike().limit().execute()
     sb.table.return_value.select.return_value.ilike.return_value \
         .limit.return_value.execute.return_value.data = existing or []
 
-    # Auth user creation
+    # Auth user creation (the on_auth_user_created trigger inserts the player row)
     if create_error:
         sb.auth.admin.create_user.side_effect = create_error
     else:
@@ -31,15 +34,16 @@ def fake_supabase(existing=None, create_error=None, insert_error=None):
             user=SimpleNamespace(id=FAKE_ID)
         )
 
-    # player insert
-    if insert_error:
-        sb.table.return_value.insert.return_value.execute.side_effect = insert_error
+    # language update: table().update().eq().execute()
+    if update_error:
+        sb.table.return_value.update.return_value.eq.return_value.execute.side_effect = update_error
 
     return sb
 
 
 def use(monkeypatch, sb):
-    monkeypatch.setattr(app_module, "admin", lambda: sb)
+    # helpers does "from db import admin", so patch the name helpers calls
+    monkeypatch.setattr(helpers, "admin", lambda: sb)
 
 
 def test_success(client, monkeypatch):
@@ -54,13 +58,12 @@ def test_success(client, monkeypatch):
     assert body["player_id"] == FAKE_ID
     assert "password" not in body
 
-    # Auth got the credentials; the player row got the Auth id, and no password
+    # Auth got the credentials, and the username for the trigger in user_metadata
     sb.auth.admin.create_user.assert_called_once()
-    assert sb.auth.admin.create_user.call_args[0][0]["email"] == "alice@example.com"
-    saved = sb.table.return_value.insert.call_args[0][0]
-    assert saved["player_id"] == FAKE_ID
-    assert saved["username"] == "alice"
-    assert "password" not in saved
+    sent = sb.auth.admin.create_user.call_args[0][0]
+    assert sent["email"] == "alice@example.com"
+    assert sent["user_metadata"] == {"username": "alice"}
+    sb.table.return_value.insert.assert_not_called()    # the trigger makes the player row
 
 
 def test_duplicate_username(client, monkeypatch):
@@ -81,27 +84,32 @@ def test_duplicate_email(client, monkeypatch):
     res = client.post(URL, json=GOOD)
 
     assert res.status_code == 409
-    sb.table.return_value.insert.assert_not_called()
+    assert res.get_json() == {"error": "Email already registered"}
 
 
-def test_username_race_rolls_back_auth_user(client, monkeypatch):
-    err = APIError({"message": "dup", "code": "23505", "hint": None, "details": None})
-    sb = fake_supabase(insert_error=err)
+def test_username_race(client, monkeypatch):
+    # Another signup takes the username between the check and create_user, so
+    # the trigger's insert fails and Supabase rolls the Auth user back itself
+    err = AuthApiError("Database error creating new user", 500, "unexpected_failure")
+    sb = fake_supabase(create_error=err)
+    check = sb.table.return_value.select.return_value.ilike.return_value.limit.return_value.execute
+    check.side_effect = [SimpleNamespace(data=[]), SimpleNamespace(data=[{"player_id": "someone-else"}])]
     use(monkeypatch, sb)
 
     res = client.post(URL, json=GOOD)
 
     assert res.status_code == 409
-    sb.auth.admin.delete_user.assert_called_once_with(FAKE_ID)
+    sb.auth.admin.delete_user.assert_not_called()
 
 
-def test_insert_failure_rolls_back_auth_user(client, monkeypatch):
-    sb = fake_supabase(insert_error=Exception("boom"))
+def test_language_failure_rolls_back_auth_user(client, monkeypatch):
+    err = APIError({"message": "fk", "code": "23503", "hint": None, "details": None})
+    sb = fake_supabase(update_error=err)
     use(monkeypatch, sb)
 
-    res = client.post(URL, json=GOOD)
+    res = client.post(URL, json={**GOOD, "lang_code": "xx"})
 
-    assert res.status_code == 500
+    assert res.status_code == 400
     sb.auth.admin.delete_user.assert_called_once_with(FAKE_ID)
 
 
@@ -112,7 +120,7 @@ def test_auth_failure(client, monkeypatch):
     res = client.post(URL, json=GOOD)
 
     assert res.status_code == 500
-    sb.table.return_value.insert.assert_not_called()
+    assert res.get_json() == {"error": "Internal Server Error"}
 
 
 def test_weak_password_from_supabase(client, monkeypatch):
