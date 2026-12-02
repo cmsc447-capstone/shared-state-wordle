@@ -1,10 +1,18 @@
 # CMSC 447 - Shared-State Wordle
 import random
+import re
+from flask import jsonify
 from db import admin, rows, auth_client
 from postgrest.types import CountMethod
 from postgrest.exceptions import APIError
 from uuid import UUID
 from datetime import datetime, timezone
+
+import re
+from flask import request, jsonify
+from supabase import AuthApiError          # error raised by Supabase Auth calls
+from postgrest.exceptions import APIError  # error raised by table queries
+from db import admin
 
 from db import admin, auth_client 
 supabase = admin()
@@ -20,6 +28,10 @@ WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback form
 RESULT_WIN = "win"
 RESULT_LOSS = "loss"
 RESULT_DRAW = "draw"
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MIN_PASSWORD_LENGTH = 8
 
 """ ERRORS """
 
@@ -43,6 +55,9 @@ class LanguageInvalid(Exception):
 
 class InvalidGuess(Exception):
     """Guess is not an accepted word"""
+
+class InvalidAccountCreationInput(Exception):
+    """Input for account creation is invalid"""
 
 """ WORD HELPERS """
 
@@ -435,6 +450,40 @@ def get_game_state(game_id: str, player_id: str) -> dict:
     if finished:
         state["answer"] = answer[0]["word"]
     return state
+
+def user_account_creation(username : str, email: str, password: str, language: str) -> dict | None:
+    if not USERNAME_RE.match(username):
+            raise InvalidAccountCreationInput("Invalid username (characters or formatting not allowed)")
+    if not EMAIL_RE.match(email):
+            raise InvalidAccountCreationInput("Invalid email (characters or formatting not allowed)")
+    if len(password) < MIN_PASSWORD_LENGTH:
+            raise InvalidAccountCreationInput("Password is too weak")
+
+    db = admin()
+
+    # --- Step 1: create the Auth user (Supabase hashes the password) ---
+        
+    try:
+        auth_result = supabase.auth.admin.create_user({
+                        "email": email,
+                        "password": password,
+                        "email_confirm": True,   # skip the confirmation email
+                    })    
+    except APIError as e:
+        if e.code == "23505":
+            raise InvalidAccountCreationInput("Could not create account")
+        raise
+        user_id = str(auth_result.user.id)
+
+    if e.code == "email_exists":
+        return jsonify({"error": "Email already registered"}), 409
+    if e.code == "weak_password":
+        return jsonify({"error": "Password is too weak"}), 400
+    return jsonify({"error": "Account creation failed"}), 500
+
+def _escape_like(text: str) -> str:
+    # In ilike, "_" and "%" are wildcards. Escape them so "a_b" doesn't match "axb".
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 def verify_user(username: str, password: str) -> dict | None:
     """ Verifies a user's username and password using Supabase Auth.

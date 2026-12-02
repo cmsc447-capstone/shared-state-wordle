@@ -6,6 +6,10 @@ from flask import Flask, jsonify, request, g
 from werkzeug.exceptions import HTTPException
 from auth import require_user
 import helpers
+import supabase
+from postgrest.types import CountMethod
+from postgrest.exceptions import APIError
+from helpers import user_account_creation
 
 # IMPORT GAME CLASS
 # IMPORT PLAYER/USER CLASS
@@ -159,6 +163,8 @@ def join_game(game_id):
 def submit_guess(game_id):
     data = request.get_json(silent=True)
 
+    
+
     # Check that the JSON received is structured as expected (same pattern as config_lang)
     if not isinstance(data, dict) or not isinstance(data.get("guess"), str) or not data["guess"].strip():
         return jsonify({"error": "Guess is required"}), 400
@@ -189,12 +195,9 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LENGTH = 8
 
 
-def _escape_like(text: str) -> str:
-    # In ilike, "_" and "%" are wildcards. Escape them so "a_b" doesn't match "axb".
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
 
 @app.route("/users", methods=["POST"])
+@user_account_creation()
 def create_account():
     data = request.get_json(silent=True) or {}
     username = (data.get("username") or "").strip()
@@ -202,50 +205,8 @@ def create_account():
     password = data.get("password") or ""
     language = data.get("preferred_language_code", "en")
 
-    # --- Validate input ---
-    if not USERNAME_RE.match(username):
-        return jsonify({
-            "error": "Username must be 3-20 characters: letters, numbers, underscores"
-        }), 400
-    if not EMAIL_RE.match(email):
-        return jsonify({"error": "A valid email is required"}), 400
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return jsonify({
-            "error": f"Password must be at least {MIN_PASSWORD_LENGTH} characters"
-        }), 400
-
-    supabase = admin()
-
-    # --- Is the username taken? ---
-    try:
-        existing = (
-            supabase.table("player")
-            .select("player_id")
-            .ilike("username", _escape_like(username))
-            .limit(1)
-            .execute()
-        )
-    except Exception:
-        return jsonify({"error": "Database error"}), 500
-
-    if existing.data:
-        return jsonify({"error": "Username already taken"}), 409
 
     # --- Step 1: create the Auth user (Supabase hashes the password) ---
-    try:
-        auth_result = supabase.auth.admin.create_user({
-            "email": email,
-            "password": password,
-            "email_confirm": True,   # skip the confirmation email
-        })
-    except AuthApiError as e:
-        if e.code == "email_exists":
-            return jsonify({"error": "Email already registered"}), 409
-        if e.code == "weak_password":
-            return jsonify({"error": "Password is too weak"}), 400
-        return jsonify({"error": "Account creation failed"}), 500
-    except Exception:
-        return jsonify({"error": "Account creation failed"}), 500
 
     user_id = str(auth_result.user.id)
 
