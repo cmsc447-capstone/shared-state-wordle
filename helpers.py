@@ -521,6 +521,7 @@ def user_account_creation(username: str, email: str, password: str, lang_code: s
             raise
 
     return {"player_id": player_id, "username": username}
+
 """ USER AND TOKEN ROUTES """
 
 def refresh_user_session(refresh_token: str) -> dict | None:
