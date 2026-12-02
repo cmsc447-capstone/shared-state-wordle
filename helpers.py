@@ -59,6 +59,12 @@ class InvalidGuess(Exception):
 class InvalidAccountCreationInput(Exception):
     """Input for account creation is invalid"""
 
+class DuplicateUsername(Exception):
+    """A username is already registered to an account"""
+
+class AccountCreationFailure(Exception):
+    """User account creation could not be complete"""
+
 """ WORD HELPERS """
 
 def pick_answer_word(language: str) -> str:
@@ -445,13 +451,15 @@ def get_game_state(game_id: str, player_id: str) -> dict:
         "language": answer[0]["language"],
         "players": players,
         "guesses": guesses,
-        "current_turn" : whose_turn(players, guesses) if game["status"] == "started" else None,
+        "current_turn": whose_turn(players, guesses) if game["status"] == "started" else None,
     }
     if finished:
         state["answer"] = answer[0]["word"]
     return state
 
-def user_account_creation(username : str, email: str, password: str, language: str) -> dict | None:
+def check_credentials(username: str, email: str, password: str):
+    """ Checks that credential fields satisfy requirments """
+
     if not USERNAME_RE.match(username):
             raise InvalidAccountCreationInput("Invalid username (characters or formatting not allowed)")
     if not EMAIL_RE.match(email):
@@ -459,10 +467,13 @@ def user_account_creation(username : str, email: str, password: str, language: s
     if len(password) < MIN_PASSWORD_LENGTH:
             raise InvalidAccountCreationInput("Password is too weak")
 
+def user_account_creation(username: str, email: str, password: str, language: str) -> dict | None:
+    """ Creates a user account returns something... """
+
+    check_credentials(username, email, password)
     db = admin()
 
-    # --- Step 1: create the Auth user (Supabase hashes the password) ---
-        
+    # Create the Auth user
     try:
         auth_result = supabase.auth.admin.create_user({
                         "email": email,
@@ -471,15 +482,29 @@ def user_account_creation(username : str, email: str, password: str, language: s
                     })    
     except APIError as e:
         if e.code == "23505":
-            raise InvalidAccountCreationInput("Could not create account")
+            raise DuplicateUsername(username)
         raise
-        user_id = str(auth_result.user.id)
+    if auth_result is None:
+        return None
 
-    if e.code == "email_exists":
-        return jsonify({"error": "Email already registered"}), 409
-    if e.code == "weak_password":
-        return jsonify({"error": "Password is too weak"}), 400
-    return jsonify({"error": "Account creation failed"}), 500
+    # Insert player row, using the Auth id as player_id
+    try:
+        (db.table("player")
+         .insert({
+             "player_id": auth_result.user.id,
+             "username": username,
+             "preferred_language_code": language
+         }))
+    except APIError as e:
+        if e.code == "23505": # unique_violation: someone grabbed the username first
+            raise AccountCreationFailure("Username already taken")
+        if e.code == "23503": # foreign_key_violation: bad language code
+            raise AccountCreationFailure("Unknown language code")
+        raise
+
+    return {"player_id": auth_result.user.id,
+            "username": username,
+            }
 
 def _escape_like(text: str) -> str:
     # In ilike, "_" and "%" are wildcards. Escape them so "a_b" doesn't match "axb".

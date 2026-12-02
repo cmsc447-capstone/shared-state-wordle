@@ -163,8 +163,6 @@ def join_game(game_id):
 def submit_guess(game_id):
     data = request.get_json(silent=True)
 
-    
-
     # Check that the JSON received is structured as expected (same pattern as config_lang)
     if not isinstance(data, dict) or not isinstance(data.get("guess"), str) or not data["guess"].strip():
         return jsonify({"error": "Guess is required"}), 400
@@ -182,57 +180,25 @@ def submit_guess(game_id):
 
     return jsonify(result), 201
 
-if __name__ == "__main__":
-    app.run(debug=True)
-import re
-from flask import request, jsonify
-from supabase import AuthApiError          # error raised by Supabase Auth calls
-from postgrest.exceptions import APIError  # error raised by table queries
-from db import admin
-
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-MIN_PASSWORD_LENGTH = 8
-
-
-
 @app.route("/users", methods=["POST"])
-@user_account_creation()
 def create_account():
     data = request.get_json(silent=True) or {}
+
     username = (data.get("username") or "").strip()
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
     language = data.get("preferred_language_code", "en")
 
-
-    # --- Step 1: create the Auth user (Supabase hashes the password) ---
-
-    user_id = str(auth_result.user.id)
-
-    # --- Step 2: save the player row, using the Auth id as player_id ---
     try:
-        supabase.table("player").insert({
-            "player_id": user_id,
-            "username": username,
-            "preferred_language_code": language,
-        }).execute()
-    except Exception as e:
-        # The Auth user now has no player row, so remove it to avoid orphans
-        try:
-            supabase.auth.admin.delete_user(user_id)
-        except Exception:
-            pass
+       result = helpers.user_account_creation(username, email, password, language)
+    except helpers.InvalidAccountCreationInput as e:
+       return jsonify({"error": str(e)}), 400
+    except helpers.DuplicateUsername:
+        return jsonify({"error", "Username already taken"}), 409
+    except helpers.AccountCreationFailure as e:
+        return jsonify({"error": str(e)}), 400
 
-        code = getattr(e, "code", None)
-        if code == "23505":    # unique_violation: someone grabbed the username first
-            return jsonify({"error": "Username already taken"}), 409
-        if code == "23503":    # foreign_key_violation: bad language code
-            return jsonify({"error": "Unknown language code"}), 400
-        return jsonify({"error": "Account creation failed"}), 500
+    return jsonify(result), 201
 
-    return jsonify({
-        "error": "Account created",
-        "player_id": user_id,
-        "username": username,
-    }), 201
+if __name__ == "__main__":
+    app.run(debug=True)
