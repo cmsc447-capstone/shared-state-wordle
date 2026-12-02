@@ -177,7 +177,7 @@ def submit_guess(game_id):
         return jsonify({"error": "Guess is required"}), 400
 
     try:
-        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip().lower())
+        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip())
     except helpers.GameNotFound:
         return jsonify({"error": "Game not found"}), 404
     except helpers.GameForbidden:
