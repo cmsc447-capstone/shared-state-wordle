@@ -34,7 +34,35 @@ def refresh():
     return jsonify(session), 200
 
 # Request to create account
-# TODO: @app.route("/users", methods=["POST"])
+@app.route("/users", methods=["POST"])
+def create_account():
+    data = request.get_json(silent=True)
+
+    # Check that the JSON received is structured as expected
+    if not isinstance(data, dict):
+        return jsonify({"error": "Missing account details"}), 400
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+    lang_code = data.get("lang_code", helpers.DEFAULT_LANGUAGE)
+    if not (isinstance(username, str) and isinstance(email, str) and isinstance(password, str)):
+        return jsonify({"error": "Username, email and password are required"}), 400
+    if not isinstance(lang_code, str):
+        return jsonify({"error": "Unknown language code"}), 400
+
+    try:
+        result = helpers.user_account_creation(username.strip(), email.strip().lower(),
+                                               password, lang_code)
+    except helpers.InvalidAccountCreationInput as e:
+        return jsonify({"error": str(e)}), 400
+    except helpers.LanguageInvalid:
+        return jsonify({"error": "Unknown language code"}), 400
+    except helpers.DuplicateUsername:
+        return jsonify({"error": "Username already taken"}), 409
+    except helpers.DuplicateEmail:
+        return jsonify({"error": "Email already registered"}), 409
+
+    return jsonify(result), 201
 
 # Request to login
 @app.route("/users/login", methods=["POST"])

@@ -1,12 +1,13 @@
 # CMSC 447 - Shared-State Wordle
 import random
+import re
 from db import admin, rows, auth_client
 from postgrest.types import CountMethod
-from postgrest.exceptions import APIError
-from uuid import UUID
+from postgrest.exceptions import APIError   # error raised by table queries
+from supabase import AuthApiError           # error raised by Supabase Auth calls
 from datetime import datetime, timezone
 
-OPEN_STATUS         = ["waiting", "started"] # anything but finished
+OPEN_STATUS        = ["waiting", "started"] # anything but finished
 GAME_TYPE_MATCH     = "match"
 GAME_TYPE_INVITE    = "invite"
 
@@ -17,6 +18,11 @@ WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback form
 RESULT_WIN = "win"
 RESULT_LOSS = "loss"
 RESULT_DRAW = "draw"
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MIN_PASSWORD_LENGTH = 8
+DEFAULT_LANGUAGE = "eng" # trigger deafults
 
 """ ERRORS """
 
@@ -40,6 +46,15 @@ class LanguageInvalid(Exception):
 
 class InvalidGuess(Exception):
     """Guess is not an accepted word"""
+
+class InvalidAccountCreationInput(Exception):
+    """Input for account creation is invalid"""
+
+class DuplicateUsername(Exception):
+    """A username is already registered to an account"""
+
+class DuplicateEmail(Exception):
+    """An email is already registered to an account"""
 
 """ WORD HELPERS """
 
@@ -78,7 +93,7 @@ def get_player_language(player_id: str) -> str | None:
     data = rows(res)
     return data[0]["language"] if data else None
 
-def update_player_language(player_id: UUID, lang_code: str) -> None:
+def update_player_language(player_id: str, lang_code: str) -> None:
     """ Updates a player's preferred language. Returns whether the update succeeded. """
 
     try:
@@ -427,12 +442,85 @@ def get_game_state(game_id: str, player_id: str) -> dict:
         "language": answer[0]["language"],
         "players": players,
         "guesses": guesses,
-        "current_turn" : whose_turn(players, guesses) if game["status"] == "started" else None,
+        "current_turn": whose_turn(players, guesses) if game["status"] == "started" else None,
     }
     if finished:
         state["answer"] = answer[0]["word"]
     return state
 
+""" USER ACCOUNT HELPERS """
+
+def check_credentials(username: str, email: str, password: str) -> None:
+    """ Checks that credential fields satisfy requirements. Raises
+        InvalidAccountCreationInput for the first violation ranked by
+         username -> email -> password """
+
+    if not USERNAME_RE.match(username):
+        raise InvalidAccountCreationInput("Invalid username (characters or formatting not allowed)")
+    if not EMAIL_RE.match(email):
+        raise InvalidAccountCreationInput("Invalid email (characters or formatting not allowed)")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise InvalidAccountCreationInput("Password is too weak")
+
+def _escape_like(text: str) -> str:
+    # In ilike, "_" and "%" are wildcards. Escape them so "a_b" doesn't match "axb"
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+def username_taken(username: str) -> bool:
+    """ Returns whether a player has already claimed the username, ingnores
+        the upper/lower """
+
+    res = (admin().table("player")
+           .select("player_id")
+           .ilike("username", _escape_like(username))
+           .limit(1)
+           .execute())
+    return bool(rows(res))
+
+def user_account_creation(username: str, email: str, password: str, lang_code: str = DEFAULT_LANGUAGE) -> dict:
+    """ Creats a Supabase Auth user and its player row (automatically) by
+        the trigger. Returns the player_id and username. Checks credentials
+        match REGEX, protects against duplicate: usernames, emails, and
+        lang_code. """
+
+    check_credentials(username, email, password)
+    if username_taken(username):
+        raise DuplicateUsername(username)
+
+    db = admin()
+
+    # on_auth_user_created trigger will automatically insert the player row
+    # in the SAME transaction, intakes the username from user_metadata. If
+    # insertion fails, Auth user is rolled back
+    try:
+        auth_result = db.auth.admin.create_user({
+            "email": email,
+            "password": password,
+            "email_confirm": True,                      # skip the confirmation email
+            "user_metadata": {"username": username},
+        })
+    except AuthApiError as e:           # AuthApiError NOT APIERROR
+        if e.code == "email_exists":
+            raise DuplicateEmail(email)
+        if e.code == "weak_password":
+            raise InvalidAccountCreationInput("Password is too weak")
+        # Only when the trigger insertion fails. Only occures when the username is taken
+        # happens if two signups happen at the same time (race case)
+        if username_taken(username):
+            raise DuplicateUsername(username)
+        raise
+
+    player_id = auth_result.user.id
+
+    # Only update language when it doesn't match default (eng) handled by trigger
+    if lang_code != DEFAULT_LANGUAGE:
+        try:
+            update_player_language(player_id, lang_code)
+        except Exception:
+            db.auth.admin.delete_user(player_id) # ROLLBACK
+            raise
+
+    return {"player_id": player_id, "username": username}
 """ USER AND TOKEN ROUTES """
 
 def refresh_user_session(refresh_token: str) -> dict | None:
@@ -490,6 +578,7 @@ def verify_user(username: str, password: str) -> dict | None:
         })
     except Exception:
         return None
+
     if auth_response.user is None or auth_response.session is None:
         return None
     
