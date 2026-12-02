@@ -626,6 +626,11 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
         raise GameNotFound(game_id)
     target, language = answer[0]["word"], answer[0]["language"]
 
+    # English words are stored in lowercase, so accept any capitalisation there.
+    # Spanish guesses are left exactly as typed: a capital A/E/I/O/U/N marks an accent.
+    if language == "eng":
+        guess = guess.lower()
+
     if not is_valid_word(guess, language):
         raise InvalidGuess("Not a valid word")
 
