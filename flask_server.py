@@ -51,8 +51,7 @@ def create_account():
         return jsonify({"error": "Unknown language code"}), 400
 
     try:
-        result = helpers.user_account_creation(username.strip(), email.strip().lower(),
-                                               password, lang_code)
+        result = helpers.user_account_creation(username.strip(), email.strip().lower(), password, lang_code)
     except helpers.InvalidAccountCreationInput as e:
         return jsonify({"error": str(e)}), 400
     except helpers.LanguageInvalid:
