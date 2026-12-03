@@ -20,8 +20,48 @@ def handle_http_error(e):
     return jsonify({"error": e.name}), e.code
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
+""" USER ACCOUNT MANAGEMENT ROUTES """
+
+@app.route("/users/refresh", methods=["POST"])
+def refresh():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("refresh_token"), str):
+        return jsonify({"error": "Missing refresh token"}), 400
+
+    session = helpers.refresh_user_session(data["refresh_token"])
+    if session is None:
+        return jsonify({"error": "Invalid refresh token"}), 401
+    return jsonify(session), 200
+
 # Request to create account
-# TODO: @app.route("/users", methods=["POST"])
+@app.route("/users", methods=["POST"])
+def create_account():
+    data = request.get_json(silent=True)
+
+    # Check that the JSON received is structured as expected
+    if not isinstance(data, dict):
+        return jsonify({"error": "Missing account details"}), 400
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+    lang_code = data.get("lang_code", helpers.DEFAULT_LANGUAGE)
+    if not (isinstance(username, str) and isinstance(email, str) and isinstance(password, str)):
+        return jsonify({"error": "Username, email and password are required"}), 400
+    if not isinstance(lang_code, str):
+        return jsonify({"error": "Unknown language code"}), 400
+
+    try:
+        result = helpers.user_account_creation(username.strip(), email.strip().lower(), password, lang_code)
+    except helpers.InvalidAccountCreationInput as e:
+        return jsonify({"error": str(e)}), 400
+    except helpers.LanguageInvalid:
+        return jsonify({"error": "Unknown language code"}), 400
+    except helpers.DuplicateUsername:
+        return jsonify({"error": "Username already taken"}), 409
+    except helpers.DuplicateEmail:
+        return jsonify({"error": "Email already registered"}), 409
+
+    return jsonify(result), 201
 
 # Request to login
 @app.route("/users/login", methods=["POST"])
@@ -128,9 +168,9 @@ def cancel_game(game_id):
     try:
         helpers.cancel_game(str(game_id), g.user.id)
     except helpers.GameNotFound:
-        return jsonify({"error": "Game not fonud"}), 404
+        return jsonify({"error": "Game not found"}), 404
     except helpers.GameForbidden:
-        return jsonify({"error": "Only the host can canel this game"}), 403
+        return jsonify({"error": "Only the host can cancel this game"}), 403
     except helpers.GameConflict as e:
         return jsonify({"error": str(e)}), 409
     return jsonify(), 204
@@ -164,7 +204,7 @@ def submit_guess(game_id):
         return jsonify({"error": "Guess is required"}), 400
 
     try:
-        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip().lower())
+        result = helpers.submit_guess(str(game_id), g.user.id, data["guess"].strip())
     except helpers.GameNotFound:
         return jsonify({"error": "Game not found"}), 404
     except helpers.GameForbidden:
