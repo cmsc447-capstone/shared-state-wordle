@@ -1,10 +1,14 @@
 import os                       # Allows reading of environment variables
 from dotenv import load_dotenv
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 
 load_dotenv()   # Ensure you have correct values in .env file
 
 _admin: Client | None = None # No client created at import time
+
+# Return the rows from a postgrest response, never None
+def rows(resp) -> list[dict]:
+    return resp.data or []
 
 # Singleton. First call builds a client from URL and secret key.
 # Subsequent calls are handed back the same client. This enables
@@ -21,5 +25,6 @@ def admin() -> Client:
 def auth_client() -> Client:
     return create_client(
         os.environ["SUPABASE_URL"],
-        os.environ["SUPABASE_PUBLISHABLE_KEY"]
+        os.environ["SUPABASE_PUBLISHABLE_KEY"],
+        options=ClientOptions(auto_refresh_token=False, persist_session=False)
     )
