@@ -591,6 +591,25 @@ def verify_user(username: str, password: str) -> dict | None:
         "expires_at": auth_response.session.expires_at
     }
 
+def all_game_ids(player_id: str) -> list[str]:
+    """ Get the game IDs of all the games that play has
+        participated in. """
+
+    db = admin()
+
+    games = (admin().table("plays")
+             .select("games_id")
+             .eq("player_id", player_id)
+             .execute())
+    return [g["game_id"] for g in rows(games)]
+
+def compile_history(player_id: str) -> dict | None:
+    """ Compiles the players complete game history. """
+
+    db = admin()
+
+
+
 """ GUESS HELPERS """
 
 def is_well_formed_guess(guess) -> bool:

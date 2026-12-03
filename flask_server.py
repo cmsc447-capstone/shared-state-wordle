@@ -79,7 +79,7 @@ def login():
     return jsonify(user), 200
 
 # Request to get user's history
-# TODO: @app.route("/users/<username>/history", methods=["POST"])
+@app.route("/users/history", methods=["POST"])
 
 # Request to change user language preference
 @app.route("/users/edit/language", methods=["POST"])
