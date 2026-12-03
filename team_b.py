@@ -1,0 +1,31 @@
+# CMSC 447 - Shared-State Wordle
+# Authored by : Miguel Leon (TEAM A)
+
+import json
+import sys
+from pathlib import Path
+
+# Add team B's directory to the import path. This allows it to
+# work for flask, gunicorn, and pytest. 
+EVALUATOR_DIR = str(Path(__file__).resolve().parent / "evaluator")
+if EVALUATOR_DIR not in sys.path:
+    sys.path.append(EVALUATOR_DIR) # Safety net to avoid shadowing another module
+
+from engine.evaluation.evaluator import Evaluation, ResponseCode  # noqa: E402
+
+STATUS_MESSAGES = {
+    ResponseCode.INVALID_JSON.value:   "Invalid JSON",
+    ResponseCode.INVALID_GUESS.value:  "Invalid guess",
+    ResponseCode.INVALID_ANSWER.value: "Invalid answer", 
+}
+
+def evaluate_guess(guess: str, target: str) -> dict:
+    """ Using Team B's module check the user submitted guess """
+
+    response = json.loads(Evaluation.evaluate_raw(json.dumps({"guess": guess, "answer": target}).encode()))
+    status_code = response.get(Evaluation.RESPONSE_CODE_FIELD)
+
+    if status_code != ResponseCode.SUCCESS.value: # 0
+        return {"valid": False, "message": STATUS_MESSAGES.get(status_code, "Unknown Error")}
+    return {"valid": True, "feedback": response[Evaluation.FEEDBACK_FIELD].upper()} # match cases
+

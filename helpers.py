@@ -1,6 +1,7 @@
 # CMSC 447 - Shared-State Wordle
 import random
 import re
+import team_b # TEAM B's module
 from db import admin, rows, auth_client
 from postgrest.types import CountMethod
 from postgrest.exceptions import APIError   # error raised by table queries
