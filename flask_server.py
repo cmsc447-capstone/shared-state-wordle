@@ -80,6 +80,15 @@ def login():
 
 # Request to get user's history
 @app.route("/users/history", methods=["POST"])
+@require_user()
+def user_history():
+    history = helpers.compile_history(g.user.id)
+
+    # If the player has not yet played in any games then
+    # their history is an empty list. Not an error.
+    if history is None:
+        return jsonify({"player_id": g.user.id, "games": []}), 200
+    return jsonify(history), 200
 
 # Request to change user language preference
 @app.route("/users/edit/language", methods=["POST"])

@@ -595,20 +595,43 @@ def all_game_ids(player_id: str) -> list[str]:
     """ Get the game IDs of all the games that play has
         participated in. """
 
-    db = admin()
-
-    games = (admin().table("plays")
-             .select("games_id")
-             .eq("player_id", player_id)
+    games = (admin().table("plays")             # SELECT game_id
+             .select("game_id")                 # FROM plays
+             .eq("player_id", player_id)        # WHERE player_id = player_id
              .execute())
     return [g["game_id"] for g in rows(games)]
 
 def compile_history(player_id: str) -> dict | None:
-    """ Compiles the players complete game history. """
+    """ Compiles the players complete game history, newest game first. Every
+        game has the same fields as get_game_state (the answer only appears
+        once the game is finished) plus:
+            winner: player_id of the winner, None for a draw or unfinished game
+            result: this player's win/loss/draw, None until the game is finished
+        Returns None if the player has not played any games """
 
-    db = admin()
+    games = all_game_ids(player_id)
+    if not games:
+        return None
 
+    history = []
+    for game_id in games:
+        try:
+            state = get_game_state(game_id, player_id)
+        except GameNotFound: # This happens if a game was cancelled between the time that game was
+            continue         # read and getting the game state was processed. Not an error.
 
+        # From the players list in state find who won + format
+        state["winner"] = next((p["player_id"] for p in state["players"] if p["result"] == RESULT_WIN), None)
+
+        # For the player determine their result, "win", "loss", "draw" or None
+        state["result"] = next(p["result"] for p in state["players"] if p["player_id"] == player_id)
+
+        history.append(state) # Add the game to history
+
+    # History is sorted chronologically, newest games first.
+    history.sort(key=lambda s: datetime.fromisoformat(s["created_at"]), reverse=True)
+
+    return {"player_id": player_id, "games": history}
 
 """ GUESS HELPERS """
 
