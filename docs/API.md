@@ -2,7 +2,7 @@
 
 ## Authentication
 
-Every route except `POST /users/login` needs an access token in the `Authorization` header.
+Every route except `POST /users/login` and `POST /users` needs an access token in the `Authorization` header.
 
 ```
 Authorization: Bearer <access_token>
@@ -259,6 +259,54 @@ Status code 201. The guess was recorded.
 | 409 | `{"error": "It is not your turn"}` | The other player is next to guess. |
 | 409 | `{"error": "A guess was just submitted, try again"}` | Another guess took this turn first (for example, a double-click). |
 | 409 | `{"error": "Your guess could not be recorded"}` | The guess was valid but could not be saved. |
+
+---
+
+## User account creation
+
+### POST /users
+
+**Creates a *new* user**. This route is public and does not need an `Authorization` header. If the username, email, and password are valid and not already taken, a Supabase Auth user and its player row are created. The account is created with the email already confirmed, so no confirmation email is sent. **No tokens are returned**; call `POST /users/login` afterwards to get a session.
+
+**Request body example**.
+
+```json
+{
+    "username": "<username>",
+    "email": "<email>",
+    "password": "<password>",
+    "lang_code": "esp"
+}
+```
+
+**Fields**
+- `username` (required) is 3 to 20 characters long and uses only letters, numbers, and underscores. Leading and trailing whitespace is trimmed. Usernames are unique regardless of capitalization, so `Sam` and `sam` conflict.
+- `email` (required) must look like `name@domain.tld`. It is trimmed and converted to lowercase before it is stored.
+- `password` (required) must be at least 8 characters. It is not trimmed.
+- `lang_code` (optional) is the player's preferred language, either `eng` or `esp`. Defaults to `eng` if omitted.
+
+Status code 201. Account was created.
+
+```json
+{
+    "player_id": "<uuid>",
+    "username": "<username>"
+}
+```
+
+#### **Errors**
+| CODE | JSON  | MEANING |
+| ---- | ----- | ------- |
+| 400  | `{"error": "Missing account details"}` | The body is missing, is not valid JSON, or is not a JSON object. |
+| 400  | `{"error": "Username, email and password are required"}` | One of the three fields is missing or is not a string. |
+| 400  | `{"error": "Invalid username (characters or formatting not allowed)"}` | The username is not 3 to 20 characters of letters, numbers, or underscores. |
+| 400  | `{"error": "Invalid email (characters or formatting not allowed)"}` | The email is not formatted like a valid address. |
+| 400  | `{"error": "Password is too weak"}` | The password is shorter than 8 characters, or was rejected by Supabase Auth. |
+| 400  | `{"error": "Unknown language code"}` | `lang_code` is not a string, or is not a supported language (`eng` or `esp`). |
+| 409  | `{"error": "Username already taken"}` | Another account already uses this username (case-insensitive). |
+| 409  | `{"error": "Email already registered"}` | Another account already uses this email. |
+
+Validation is checked in order: username, email, password. Only the first problem is reported.
 
 ---
 
