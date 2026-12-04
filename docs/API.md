@@ -261,8 +261,9 @@ Status code 201. The guess was recorded.
 | 409 | `{"error": "Your guess could not be recorded"}` | The guess was valid but could not be saved. |
 
 ---
+---
 
-## User account creation
+## User routes
 
 ### POST /users
 
@@ -309,8 +310,6 @@ Status code 201. Account was created.
 Validation is checked in order: username, email, password. Only the first problem is reported.
 
 ---
-
-## User login
 
 ### POST /users/login
 
@@ -368,10 +367,8 @@ Status code 200. The refresh token was accepted and new tokens were issued.
 | ---- | ----- | ------- |
 | 400  | `{"error", "Missing refresh token"}` | JSON could not be understood or no refresh token was attached.
 | 401  | `{"error", "Invalid refresh token"}` | The refresh token submitted was invalid.
----
----
 
-## User settings
+---
 
 ### POST /users/edit/language
 
@@ -401,6 +398,47 @@ Status code 200. Language was updated.
 | 400  | `{"error": "Bad Request"}` | The body is not valid JSON. |
 | 404  | `{"error": "No player found for this account"}` | Player account not found. |
 | 415  | `{"error": "Unsupported Media Type"}` | The request was not sent with `Content-Type: application/json`. |
+
+---
+
+### POST /users/history
+
+**Get the user's game history**. Returns every game the user has played in, including games still in progress, newest first (by `created_at`). No request body is needed: the user comes from the access token.
+
+Returns every game that the user has played in, including games that are still active sorted by the newest first. Additionally the response includes details about the game results:
+- `winner` is the `player_id` of the winner and is null for a draw or an active game
+- `result` is this user's personal result (`win`, `loss` or `draw`) and is null for active games. 
+
+_always_ Status code 200. A user who has not played any games gets `"games": []`.
+
+This route always returns Status Code 200:
+
+```json
+{
+    "player_id": "<your_uuid>",
+    "games": [
+        {
+            "game_id": "<uuid>",
+            "status": "finished",
+            "created_at": "<timestamp>",
+            "ended_at": "<timestamp>",
+            "language": "<language>",
+            "game_type": "match",
+            "players": [
+                {"player_id": "<your_uuid>", "username": "<name>", "turn_order": 1, "result": "win"},
+                {"player_id": "<opponent_uuid>", "username": "<name>", "turn_order": 2, "result": "loss"}
+            ],
+            "guesses": [
+                {"attempt_num": 1, "player_id": "<your_uuid>", "word": "<guess>", "feedback": "GGGGG", "made_at": "<timestamp>"}
+            ],
+            "current_turn": null,
+            "answer": "<answer>",
+            "winner": "<your_uuid>",
+            "result": "win"
+        }
+    ]
+}
+```
 
 ---
 ---
