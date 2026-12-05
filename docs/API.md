@@ -403,15 +403,11 @@ Status code 200. Language was updated.
 
 ### POST /users/history
 
-**Get the user's game history**. Returns every game the user has played in, including games still in progress, newest first (by `created_at`). No request body is needed: the user comes from the access token.
-
-Returns every game that the user has played in, including games that are still active sorted by the newest first. Additionally the response includes details about the game results:
+**Get the user's game history**. Returns every game that the user has played in, including games that are still active sorted by the newest first. Additionally the response includes details about the game results:
 - `winner` is the `player_id` of the winner and is null for a draw or an active game
 - `result` is this user's personal result (`win`, `loss` or `draw`) and is null for active games. 
 
-_always_ Status code 200. A user who has not played any games gets `"games": []`.
-
-This route always returns Status Code 200:
+Status code _always_ 200. A user who has not played any games gets `"games": []`.
 
 ```json
 {
