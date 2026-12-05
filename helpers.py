@@ -1,6 +1,7 @@
 # CMSC 447 - Shared-State Wordle
 import random
 import re
+import team_b # TEAM B's module
 from db import admin, rows, auth_client
 from postgrest.types import CountMethod
 from postgrest.exceptions import APIError   # error raised by table queries
@@ -13,7 +14,7 @@ GAME_TYPE_INVITE    = "invite"
 
 MAX_GUESSES = 6                 # total guesses in a game, players alternate
 WORD_LENGTH = 5
-WINNING_FEEDBACK = "G" * WORD_LENGTH  # TODO: TEAM B - confirm the feedback format for a fully correct guess
+WINNING_FEEDBACK = "G" * WORD_LENGTH
 
 RESULT_WIN = "win"
 RESULT_LOSS = "loss"
@@ -652,15 +653,6 @@ def is_valid_word(word: str, language: str) -> bool:
            .execute())
     return len(rows(res)) > 0
 
-def evaluate_guess(guess: str, target: str) -> dict:
-    """ TODO: TEAM B - replace this stub with Team B's module. Expected return:
-        {"valid": True, "feedback": "GBBBG"} or {"valid": False, "message": "..."} """
-
-    if len(guess) != WORD_LENGTH or not guess.isalpha():
-        return {"valid": False, "message": "Guess must be a 5-letter word"}
-    feedback = "".join("G" if g == t else "B" for g, t in zip(guess, target))
-    return {"valid": True, "feedback": feedback}
-
 def insert_guess(game_id: str, player_id: str, word: str, feedback: str, attempt_num: int, language: str) -> dict:
     """ Records a single guess. The language of guess must match the game's
         answer row """
@@ -760,7 +752,7 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
     if not is_valid_word(guess, language):
         raise InvalidGuess("Not a valid word")
 
-    result = evaluate_guess(guess, target)  # TODO: TEAM B - call Team B's module here
+    result = team_b.evaluate_guess(guess, target)
     if not result["valid"]:
         raise InvalidGuess(result["message"])
 
@@ -768,7 +760,7 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
     # requests collide on the database's unique key instead of both succeeding
     row = insert_guess(game_id, player_id, guess, result["feedback"], len(guesses) + 1, language)
 
-    won = result["feedback"] == WINNING_FEEDBACK  # TODO: TEAM B - confirm the winning feedback format
+    won = result["feedback"] == WINNING_FEEDBACK
     game_over = won or row["attempt_num"] >= MAX_GUESSES
     if game_over:
         finish_game(game_id, [p["player_id"] for p in players], player_id if won else None)

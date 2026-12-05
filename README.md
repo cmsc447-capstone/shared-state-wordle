@@ -16,11 +16,15 @@ Like standard wordle, there is a total of **six** guesses allowed in total per g
 
 During the progression of each games the server stores a detailed recording of each games including, who played, what each player guesses _and in which order_, when the game started and ended, how the game concluded, and who won each game. These details are presistently recorded in a PostgreSQL instance and can be retrieved at any time by the player. This feature allows for players to view all the games they played and other interesting game statistics.
 
+## Middleware integrations
+
+Team B's module in `evaluator/` handels guess checking and does not require additional install steps. Please avoid running `evaluator/setup.sh` since running it would create a second virtualenv inside `evaluator/`
+
 ## How to run this project
 
 In order to run this project on your local machine there are a number of required software:
 
-- Python 3.12
+- Python 3.15.2
 - Git
 - Docker
 - Supabase CLI 2.X
@@ -37,7 +41,7 @@ Next, you will need to create and enter an isolated Python virtual environment. 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirments.txt
+pip install -r requirements.txt
 ```
 
 Next, you can start the local database. To do this run the following commands and wait for it to complete. Please note that this command may take a while to complete.
