@@ -658,6 +658,7 @@ def insert_guess(game_id: str, player_id: str, word: str, feedback: str, attempt
     except APIError as e:
         if e.code == "23505": # unique_violation: another guess already took this attempt_num (double-click)
             raise GameConflict("A guess was just submitted, try again")
+        # This should not happen anymore but will still fail on stale supabase instances (seed_words.py)
         if e.code == "23503" and "guess_word_fkey" in (e.message or ""): # foreign_key_violation: not in sb dictionary
             raise InvalidGuess("Not a valid word")
         raise
