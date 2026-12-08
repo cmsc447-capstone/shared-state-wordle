@@ -12,6 +12,7 @@ if EVALUATOR_DIR not in sys.path:
     sys.path.append(EVALUATOR_DIR) # Safety net to avoid shadowing another module
 
 from engine.evaluation.evaluator import Evaluation, ResponseCode  # noqa: E402
+from engine.validation.validation import is_valid, is_valid_spanish # noqa: E402
 
 STATUS_MESSAGES = {
     ResponseCode.INVALID_JSON.value:   "Invalid JSON",
@@ -19,8 +20,18 @@ STATUS_MESSAGES = {
     ResponseCode.INVALID_ANSWER.value: "Invalid answer", 
 }
 
+# Map language codes to respective functions
+VALIDATORS = {"eng": is_valid, "esp": is_valid_spanish}
+
+def is_valid_word(word: str, language: str) -> bool:
+    """ Using Team B's module validate that the attempted
+        guess is in the dictionary. """
+    validation = VALIDATORS.get(language)
+    return validation is not None and validation(word)
+
 def evaluate_guess(guess: str, target: str) -> dict:
-    """ Using Team B's module check the user submitted guess """
+    """ Using Team B's module return an evaluation of the users
+        guess. """
 
     response = json.loads(Evaluation.evaluate_raw(json.dumps({"guess": guess, "answer": target}).encode()))
     status_code = response.get(Evaluation.RESPONSE_CODE_FIELD)
