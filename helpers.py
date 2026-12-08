@@ -642,17 +642,6 @@ def is_well_formed_guess(guess) -> bool:
 
     return isinstance(guess, str) and len(guess) == WORD_LENGTH and guess.isalpha()
 
-def is_valid_word(word: str, language: str) -> bool:
-    """ Returns true if the word exists in the word table for that language """
-
-    res = (admin().table("word")
-           .select("word")
-           .eq("word", word)
-           .eq("language", language)
-           .limit(1)
-           .execute())
-    return len(rows(res)) > 0
-
 def insert_guess(game_id: str, player_id: str, word: str, feedback: str, attempt_num: int, language: str) -> dict:
     """ Records a single guess. The language of guess must match the game's
         answer row """
@@ -667,8 +656,11 @@ def insert_guess(game_id: str, player_id: str, word: str, feedback: str, attempt
                                  "feedback": feedback})
                         .execute())
     except APIError as e:
-        if e.code == "23505":  # unique_violation: another guess already took this attempt_num (double-click)
+        if e.code == "23505": # unique_violation: another guess already took this attempt_num (double-click)
             raise GameConflict("A guess was just submitted, try again")
+        # This should not happen anymore but will still fail on stale supabase instances (seed_words.py)
+        if e.code == "23503" and "guess_word_fkey" in (e.message or ""): # foreign_key_violation: not in sb dictionary
+            raise InvalidGuess("Not a valid word")
         raise
 
     if not inserted:
@@ -749,7 +741,7 @@ def submit_guess(game_id: str, player_id: str, guess: str) -> dict:
     if language == "eng":
         guess = guess.lower()
 
-    if not is_valid_word(guess, language):
+    if not team_b.is_valid_word(guess, language):
         raise InvalidGuess("Not a valid word")
 
     result = team_b.evaluate_guess(guess, target)
