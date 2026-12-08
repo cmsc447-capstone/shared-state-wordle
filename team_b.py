@@ -1,6 +1,7 @@
 # CMSC 447 - Shared-State Wordle
 # Authored by : Miguel Leon (TEAM A)
 
+import os
 import json
 import sys
 from pathlib import Path
@@ -13,6 +14,21 @@ if EVALUATOR_DIR not in sys.path:
 
 from engine.evaluation.evaluator import Evaluation, ResponseCode  # noqa: E402
 from engine.validation.validation import is_valid, is_valid_spanish # noqa: E402
+
+from engine.validation import create_trie, create_spanish_trie # noqa: E402
+from seed_words import load_words # noqa: E402
+
+# Use the word bank in ./words to build the tries ensures consistency
+# across word banks by only relying on one
+eng_trie = create_trie.Trie(Path(os.devnull))
+for row in load_words("words_eng.txt", "eng"):
+    eng_trie.insert(row["word"].upper())
+create_trie.trie = eng_trie
+
+esp_trie = create_spanish_trie.Trie(Path(os.devnull))
+for row in load_words("words_esp.txt", "esp"):
+    esp_trie.insert(row["word"]) # No upper to preserver accented
+create_spanish_trie.trie = esp_trie
 
 STATUS_MESSAGES = {
     ResponseCode.INVALID_JSON.value:   "Invalid JSON",
