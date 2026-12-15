@@ -18,7 +18,7 @@ During the progression of each games the server stores a detailed recording of e
 
 ## Middleware integrations
 
-Team B's module in `evaluator/` handels guess checking and does not require additional install steps. Please avoid running `evaluator/setup.sh` since running it would create a second virtualenv inside `evaluator/`
+Team B's module in `evalutaor/` handles guess checking and guess validation. Neither require additional install steps. Please avoid running `evaluator` since running it would create a second Virtual Environment inside `evaluator/`.
 
 ## How to run this project
 
