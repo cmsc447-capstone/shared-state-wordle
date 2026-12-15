@@ -38,4 +38,4 @@ Werkzeug==3.1.9
 yarl==1.25.1
 requests
 gunicorn==27.0.1
-flask-cors
+flask-cors==6.0.5

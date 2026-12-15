@@ -17,7 +17,7 @@ app = Flask(__name__)
 
 CORS(
     app,
-    origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
+    origins=[o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
     allow_headers=["Authorization", "Content-Type"],
 )
 
