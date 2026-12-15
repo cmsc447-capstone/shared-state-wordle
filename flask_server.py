@@ -3,6 +3,7 @@
 
 import os
 from flask import Flask, jsonify, request, g
+from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 from auth import require_user
 import helpers
@@ -13,8 +14,13 @@ import helpers
 # IMPORT TEAM B's MODULE
 
 app = Flask(__name__)
-# This might change once we deploy
-# with gunicorn but it also might not...
+
+CORS(
+    app,
+    origins=[o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
 @app.errorhandler(HTTPException)
 def handle_http_error(e):
     return jsonify({"error": e.name}), e.code

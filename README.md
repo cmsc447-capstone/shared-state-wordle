@@ -58,8 +58,11 @@ SUPABASE_URL=$(supabase status -o env | grep '^API_URL' | cut -d= -f2- | tr -d '
 SUPABASE_SECRET_KEY=$(supabase status -o env | grep '^SECRET_KEY' | cut -d= -f2- | tr -d '"')
 SUPABASE_PUBLISHABLE_KEY=$(supabase status -o env | grep '^PUBLISHABLE_KEY' | cut -d= -f2- | tr -d '"')
 FLASK_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+CORS_ORIGINS=https://shared-multiplayer-wordle.netlify.app
 EOF
 ```
+
+`CORS_ORIGINS` is a comma-separated list of the frontend sites. This way browsers are able to call the API. If you run the frontend locally be sure to add its URL. Other tools like `curl` and the included test are not affect by CORS.
 
 Now, you will need to populate the database with valid "wordle" words. We provided text file containing words for both English and Spansh (limited). Run the following command to import the word lists into you database:
 
